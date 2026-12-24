@@ -48,7 +48,11 @@ def launchctl_list() -> LoadedTable:
 
 
 def launchctl_disabled_overrides() -> dict[str, bool]:
-    """Label -> disabled flag from `launchctl print-disabled gui/<uid>`."""
+    """Label -> disabled flag from `launchctl print-disabled gui/<uid>`.
+
+    Newer macOS prints `=> enabled` / `=> disabled`; older versions print
+    `=> false` / `=> true` (true meaning disabled).
+    """
     uid = os.getuid()
     table: dict[str, bool] = {}
     try:
@@ -57,9 +61,9 @@ def launchctl_disabled_overrides() -> dict[str, bool]:
             capture_output=True, text=True, timeout=10,
         )
         for line in out.stdout.splitlines():
-            m = re.match(r'\s*"?([^"\s]+)"?\s*=>\s*(true|false)', line)
+            m = re.match(r'\s*"?([^"\s]+)"?\s*=>\s*(true|false|enabled|disabled)\b', line)
             if m:
-                table[m.group(1)] = m.group(2) == "true"
+                table[m.group(1)] = m.group(2) in ("true", "disabled")
     except Exception:  # noqa: BLE001
         pass
     return table

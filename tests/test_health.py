@@ -96,6 +96,18 @@ class TestFailing:
         assert len(result["failing"]) == 1
 
 
+class TestSwitchedOff:
+    def test_disabled_job_is_counted_but_not_stale_or_failing(self, tmp_path):
+        log = tmp_path / "out.log"
+        log.write_text("hi")
+        old = time.time() - 40 * 86400
+        os.utime(log, (old, old))
+        job = make_job(tmp_path, output_paths=[str(log)], disabled=True, state="disabled", last_exit=1)
+        result = health.audit([job])
+        assert result["totals"]["disabled"] == 1
+        assert result["stale"] == [] and result["failing"] == []
+
+
 class TestLogPressure:
     def test_big_log_flagged(self, tmp_path, monkeypatch):
         log = tmp_path / "huge.log"

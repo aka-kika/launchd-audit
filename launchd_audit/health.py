@@ -109,11 +109,14 @@ def audit(jobs: list[Job]) -> dict:
     for job in jobs:
         if job.state == "running":
             running += 1
-        if job.disabled or job.state == "disabled":
+        off = job.disabled or job.state == "disabled"
+        if off:
             disabled += 1
 
-        # --- failing -----------------------------------------------------
-        if job.source != "cron" and job.last_exit not in (None, 0) and job.state != "running":
+        # --- failing (a job switched off on purpose is neither failing nor stale) ---
+        if off:
+            pass
+        elif job.source != "cron" and job.last_exit not in (None, 0) and job.state != "running":
             failing.append({
                 "id": job.id,
                 "last_exit": job.last_exit,
@@ -132,7 +135,7 @@ def audit(jobs: list[Job]) -> dict:
             })
 
         # --- stale -------------------------------------------------------
-        if job.cadence_seconds and job.source != "cron":
+        if job.cadence_seconds and job.source != "cron" and not off:
             stats = log_stats(job, evidence_files(job))
             if stats:
                 newest = max(s["mtime"] for s in stats)

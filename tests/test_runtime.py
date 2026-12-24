@@ -37,6 +37,25 @@ class TestLaunchctlList:
         assert runtime.launchctl_list() == {}
 
 
+class TestDisabledOverrides:
+    def _table(self, monkeypatch, out):
+        import subprocess
+
+        class R:
+            stdout = out
+
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: R())
+        return runtime.launchctl_disabled_overrides()
+
+    def test_words_on_newer_macos(self, monkeypatch):
+        out = '\n\tdisabled services = {\n\t\t"com.test.on" => enabled\n\t\t"com.test.off" => disabled\n\t}\n'
+        assert self._table(monkeypatch, out) == {"com.test.on": False, "com.test.off": True}
+
+    def test_true_false_on_older_macos(self, monkeypatch):
+        out = 'disabled services = {\n\t"com.test.on" => false\n\t"com.test.off" => true\n}\n'
+        assert self._table(monkeypatch, out) == {"com.test.on": False, "com.test.off": True}
+
+
 class TestMergeRuntime:
     def test_running_pid(self):
         j = job()

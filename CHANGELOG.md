@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Switched-off jobs are recognised on newer macOS, where `launchctl print-disabled` says
+  `enabled` / `disabled` instead of `false` / `true`. Before, every job looked switched on.
+- `job_health` no longer lists switched-off jobs as stale or failing; they only count under
+  `disabled`.
+
 ## 0.3.0 — 2026-09-09
 
 First public release.
