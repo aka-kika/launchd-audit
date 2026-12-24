@@ -1,8 +1,10 @@
 """Ask launchctl for live runtime state and merge it into Job objects.
 
 Listing uses ONE `launchctl list` call for every job (pid + last exit status).
-`launchctl print` is richer (run count, precise "never exited") but costs a
-subprocess per job, so it is only used by job_detail.
+System daemons are not in that list, so one `launchctl print system` call covers
+them; reading it needs no root. `launchctl print` for a single job is richer (run
+count, precise "never exited") but costs a subprocess per job, so it is only used
+by job_detail.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import subprocess
 from .model import Job
 
 LoadedTable = dict[str, tuple[int | None, int | None]]
+_OVERRIDE = r'\s*"?([^"\s]+)"?\s*=>\s*(true|false|enabled|disabled)\b'
 
 
 def launchctl_list() -> LoadedTable:
@@ -47,6 +50,49 @@ def launchctl_list() -> LoadedTable:
     return table
 
 
+def launchctl_system() -> tuple[LoadedTable, dict[str, bool]] | None:
+    """(loaded table, disabled flags) for the system domain, or None if unreadable.
+
+    `launchctl print system` holds both, one block each:
+        services = {
+                   0      - \tcom.example.idle
+                 687      - \tcom.example.running
+                   0     78 \tcom.example.failed
+        }
+        disabled services = {
+                "com.example.off" => disabled
+        }
+    A PID of 0 means not running; a status of `-` means no exit is known.
+    """
+    try:
+        out = subprocess.run(["launchctl", "print", "system"], capture_output=True, text=True, timeout=15)
+        if out.returncode != 0:
+            return None
+        lines = out.stdout.splitlines()
+    except Exception:  # noqa: BLE001
+        return None
+    loaded: LoadedTable = {}
+    disabled: dict[str, bool] = {}
+    block = None
+    for line in lines:
+        s = line.strip()
+        if s in ("services = {", "disabled services = {"):
+            block = s.removesuffix(" = {")
+        elif s == "}":
+            block = None
+        elif block == "services":
+            m = re.match(r"(\d+)\s+(\S+)\s+(\S+)$", s)
+            if m:
+                pid, status, label = m.groups()
+                exit_code = int(status) if re.fullmatch(r"-?\d+", status) else None
+                loaded[label] = (int(pid) or None, exit_code)
+        elif block == "disabled services":
+            m = re.match(_OVERRIDE, s)
+            if m:
+                disabled[m.group(1)] = m.group(2) in ("true", "disabled")
+    return (loaded, disabled) if loaded else None
+
+
 def launchctl_disabled_overrides() -> dict[str, bool]:
     """Label -> disabled flag from `launchctl print-disabled gui/<uid>`.
 
@@ -61,7 +107,7 @@ def launchctl_disabled_overrides() -> dict[str, bool]:
             capture_output=True, text=True, timeout=10,
         )
         for line in out.stdout.splitlines():
-            m = re.match(r'\s*"?([^"\s]+)"?\s*=>\s*(true|false|enabled|disabled)\b', line)
+            m = re.match(_OVERRIDE, line)
             if m:
                 table[m.group(1)] = m.group(2) in ("true", "disabled")
     except Exception:  # noqa: BLE001
@@ -69,13 +115,13 @@ def launchctl_disabled_overrides() -> dict[str, bool]:
     return table
 
 
-def launchctl_print(label: str) -> dict:
-    """Parsed `launchctl print gui/<uid>/<label>` ({} if not loaded / not readable)."""
-    uid = os.getuid()
+def launchctl_print(label: str, system: bool = False) -> dict:
+    """Parsed `launchctl print <domain>/<label>` ({} if not loaded / not readable)."""
+    domain = "system" if system else f"gui/{os.getuid()}"
     info: dict[str, str] = {}
     try:
         out = subprocess.run(
-            ["launchctl", "print", f"gui/{uid}/{label}"],
+            ["launchctl", "print", f"{domain}/{label}"],
             capture_output=True, text=True, timeout=10,
         )
         if out.returncode != 0:

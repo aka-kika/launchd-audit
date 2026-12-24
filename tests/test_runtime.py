@@ -56,6 +56,74 @@ class TestDisabledOverrides:
         assert self._table(monkeypatch, out) == {"com.test.on": False, "com.test.off": True}
 
 
+SYSTEM_OUTPUT = """system = {
+\ttype = system
+\tservices = {
+\t\t       0      - \tcom.test.idle
+\t\t     687      - \tcom.test.running
+\t\t       0     78 \tcom.test.failed
+\t\t       0   (pe) \tcom.test.pending
+\t}
+\tendpoints = {
+\t\t       0    M   D   com.test.endpoint
+\t}
+\tdisabled services = {
+\t\t"com.test.off" => disabled
+\t\t"com.test.idle" => enabled
+\t}
+}
+"""
+
+
+class TestLaunchctlSystem:
+    def _run(self, monkeypatch, out, code=0):
+        import subprocess
+
+        class R:
+            stdout = out
+            returncode = code
+
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: R())
+        return runtime.launchctl_system()
+
+    def test_parses_services_and_disabled(self, monkeypatch):
+        loaded, disabled = self._run(monkeypatch, SYSTEM_OUTPUT)
+        assert loaded == {
+            "com.test.idle": (None, None),
+            "com.test.running": (687, None),
+            "com.test.failed": (None, 78),
+            "com.test.pending": (None, None),
+        }
+        assert disabled == {"com.test.off": True, "com.test.idle": False}
+
+    def test_refused_or_empty_is_none(self, monkeypatch):
+        assert self._run(monkeypatch, "", 1) is None
+        assert self._run(monkeypatch, "") is None
+
+
+class TestCollectSystemJobs:
+    def _state(self, monkeypatch, system):
+        from launchd_audit import discovery, server
+
+        helper = job(source="launchd-system", raw={"KeepAlive": True})
+        monkeypatch.setattr(discovery, "scan_launchd", lambda errors: [helper])
+        monkeypatch.setattr(discovery, "scan_cron", lambda errors: [])
+        monkeypatch.setattr(runtime, "launchctl_disabled_overrides", dict)
+        monkeypatch.setattr(runtime, "launchctl_list", dict)
+        monkeypatch.setattr(runtime, "launchctl_system", lambda: system)
+        jobs, _ = server._collect_jobs()
+        return jobs[0].state
+
+    def test_sleeping_helper_is_idle(self, monkeypatch):
+        assert self._state(monkeypatch, ({"com.test.job": (None, None)}, {})) == "idle"
+
+    def test_missing_helper_is_not_loaded(self, monkeypatch):
+        assert self._state(monkeypatch, ({"com.other": (1, None)}, {})) == "not-loaded"
+
+    def test_unreadable_system_domain_is_unknown(self, monkeypatch):
+        assert self._state(monkeypatch, None) == "unknown"
+
+
 class TestMergeRuntime:
     def test_running_pid(self):
         j = job()

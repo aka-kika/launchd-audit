@@ -40,11 +40,19 @@ def _collect_jobs(scope: str = "all", include_disabled: bool = True) -> tuple[li
     elif scope == "brew-service":
         jobs = [j for j in jobs if j.source == "brew-service"]
 
-    # Two launchctl calls for the whole listing, however many jobs there are.
+    # Three launchctl calls at most for the whole listing, however many jobs there are.
     disabled_overrides = runtime.launchctl_disabled_overrides()
     loaded = runtime.launchctl_list()
+    has_system = any(j.source == "launchd-system" for j in jobs)
+    system = runtime.launchctl_system() if has_system else None
     for j in jobs:
-        runtime.merge_runtime(j, disabled_overrides, loaded)
+        if j.source != "launchd-system":
+            runtime.merge_runtime(j, disabled_overrides, loaded)
+        elif system:
+            runtime.merge_runtime(j, system[1], system[0])
+        elif j.disabled:
+            j.state = "disabled"
+        # else: the system domain could not be read, so the state stays "unknown"
 
     if not include_disabled:
         jobs = [j for j in jobs if j.state != "disabled" and not j.disabled]
@@ -96,7 +104,7 @@ def job_detail(id: str) -> str:
     job, errors = _find_job(id)
     if job is None:
         return _dumps({"error": f"no job with id '{id}'", "errors": errors})
-    info = runtime.launchctl_print(job.id) if job.source != "cron" else None
+    info = runtime.launchctl_print(job.id, system=job.source == "launchd-system") if job.source != "cron" else None
     if info:
         runtime.merge_print_details(job, info)
     env = job.raw.get("EnvironmentVariables")

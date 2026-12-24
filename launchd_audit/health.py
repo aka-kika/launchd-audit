@@ -102,6 +102,7 @@ def audit(jobs: list[Job]) -> dict:
     stale: list[dict] = []
     pressure: list[dict] = []
     notes: list[str] = []
+    silent: list[str] = []
     running = 0
     disabled = 0
     now = time.time()
@@ -137,8 +138,13 @@ def audit(jobs: list[Job]) -> dict:
         # --- stale -------------------------------------------------------
         if job.cadence_seconds and job.source != "cron" and not off:
             stats = log_stats(job, evidence_files(job))
-            if stats:
-                newest = max(s["mtime"] for s in stats)
+            # An empty log says nothing: its date is the day the file was made,
+            # not the last run. Only a file with something in it is evidence.
+            written = [s for s in stats if s["bytes"]]
+            if stats and not written:
+                silent.append(job.id)
+            if written:
+                newest = max(s["mtime"] for s in written)
                 age_days = (now - newest) / 86400
                 threshold_days = max(3 * job.cadence_seconds / 86400, 1.0)
                 if age_days > threshold_days:
@@ -170,6 +176,12 @@ def audit(jobs: list[Job]) -> dict:
     for prog, n in progs.most_common():
         if n > 1:
             notes.append(f"{n} jobs share the same program: {prog[:80]}")
+
+    if silent:
+        notes.append(
+            "logs are empty, so staleness can't be judged (job_detail shows the run count): "
+            + ", ".join(silent)
+        )
 
     return {
         "totals": {

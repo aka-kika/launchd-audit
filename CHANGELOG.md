@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 — 2026-12-25
 
 ### Fixed
 
@@ -8,6 +8,10 @@
   `enabled` / `disabled` instead of `false` / `true`. Before, every job looked switched on.
 - `job_health` no longer lists switched-off jobs as stale or failing; they only count under
   `disabled`.
+- System daemons show their real state, read with `launchctl print system` (no root needed).
+  Before, every one looked `not-loaded`, so a healthy keep-alive helper was reported as failing.
+- A job whose logs are empty is no longer called stale: an empty file's date is not a run.
+  `job_health` names those jobs under `notes` instead.
 
 ## 0.3.0 — 2026-09-09
 

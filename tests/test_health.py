@@ -79,6 +79,26 @@ class TestStale:
         assert result["stale"] == []
 
 
+    def test_empty_logs_are_noted_not_stale(self, tmp_path):
+        """A job that never prints leaves empty logs dated the day they were made."""
+        log = tmp_path / "out.log"
+        log.touch()
+        old = time.time() - 80 * 86400
+        os.utime(log, (old, old))
+        result = health.audit([make_job(tmp_path, output_paths=[str(log)])])
+        assert result["stale"] == []
+        assert any("com.test.job" in n and "empty" in n for n in result["notes"])
+
+    def test_empty_log_does_not_hide_an_old_written_one(self, tmp_path):
+        out, err = tmp_path / "out.log", tmp_path / "err.log"
+        out.write_text("last real run")
+        err.touch()  # empty and new
+        old = time.time() - 40 * 86400
+        os.utime(out, (old, old))
+        result = health.audit([make_job(tmp_path, output_paths=[str(out), str(err)])])
+        assert len(result["stale"]) == 1
+
+
 class TestFailing:
     def test_nonzero_exit_flagged(self, tmp_path):
         job = make_job(tmp_path, last_exit=78, state="idle")

@@ -64,7 +64,7 @@ claude mcp add launchd-audit -- uvx launchd-audit
 }
 ```
 
-Pin a version with `uvx launchd-audit==0.3.0`. To run the unreleased `master` instead: `uvx --from git+https://github.com/aka-kika/launchd-audit launchd-audit`.
+Pin a version with `uvx launchd-audit==0.3.1`. To run the unreleased `master` instead: `uvx --from git+https://github.com/aka-kika/launchd-audit launchd-audit`.
 
 ### From a local checkout
 
@@ -103,8 +103,8 @@ Worked conversations are in [EXAMPLES.md](EXAMPLES.md).
 ## Limitations
 
 - `/System/Library` launchd items are not scanned.
-- Full `system/` domain runtime state needs root. Refused by design, so system daemon state shows as `not-loaded` and `last_exit` is unknown.
-- Stale detection uses log-file mtimes. Jobs with no declared output logs are not flagged stale.
+- System daemons are read with `launchctl print system`, which needs no root. They are never changed. If macOS refuses the read, their state shows as `unknown`.
+- Stale detection uses log-file mtimes. Jobs with no declared output logs, or with only empty ones, are not flagged stale; `notes` names the ones with empty logs.
 - `last_exit` in listings comes from `launchctl list`, which reports 0 for a job that has never run. `job_detail` uses `launchctl print` and reports `null` in that case.
 - Cron entries have no live state (macOS cron does not expose one). Only `remove` is supported for them.
 - Not Windows Task Scheduler. Not Linux systemd.
